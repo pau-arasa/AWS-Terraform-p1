@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+${common_bootstrap}
+
+if [ "$package_manager" = apt ]; then
+  retry apt-get install -y docker.io
+else
+  retry dnf install -y docker
+fi
+systemctl enable --now docker
+
+%{ if container_image != "" ~}
+cat > /usr/local/sbin/start-botanica <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+umask 077
+mkdir -p /run/botanica
+chmod 700 /run/botanica
+export AWS_DEFAULT_REGION='${aws_region}'
+export AWS_PAGER=''
+# Neither the token nor its plaintext value appears in Terraform user data.
+aws ssm get-parameter --name '${parameter_name}' --with-decryption --output json |
+  python3 -c 'import json, sys; token = json.load(sys.stdin)["Parameter"]["Value"]; assert "\n" not in token and "\r" not in token; print("${token_env_name}=" + token)' > /run/botanica/token.env
+docker pull '${container_image}'
+docker rm -f botanica >/dev/null 2>&1 || true
+exec docker run --name botanica --env-file /run/botanica/token.env --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 '${container_image}'
+SCRIPT
+chmod 700 /usr/local/sbin/start-botanica
+
+cat > /etc/systemd/system/botanica.service <<'UNIT'
+[Unit]
+Description=Botanica Telegram polling bot (token revision ${token_version})
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/start-botanica
+ExecStop=-/usr/bin/docker stop -t 30 botanica
+ExecStopPost=-/usr/bin/docker rm -f botanica
+ExecStopPost=-/usr/bin/rm -f /run/botanica/token.env
+Restart=always
+RestartSec=20
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now botanica
+%{ endif ~}
+${extra_user_data}

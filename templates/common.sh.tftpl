@@ -1,0 +1,46 @@
+# Shared bootstrap; supports Amazon Linux 2023 and Ubuntu/Debian cloud images.
+# Never enable shell tracing: the bot retrieves its token on the instance.
+retry() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if "$@"; then return 0; fi
+    sleep $((attempt * 5))
+  done
+  return 1
+}
+
+if command -v dnf >/dev/null 2>&1; then
+  package_manager=dnf
+  retry dnf install -y python3 unzip
+  if ! command -v curl >/dev/null 2>&1; then retry dnf install -y curl; fi
+elif command -v apt-get >/dev/null 2>&1; then
+  package_manager=apt
+  export DEBIAN_FRONTEND=noninteractive
+  retry apt-get update
+  retry apt-get install -y python3 unzip curl ca-certificates
+else
+  echo "Unsupported AMI: expected dnf or apt-get" >&2
+  exit 1
+fi
+
+if ! command -v aws >/dev/null 2>&1; then
+  retry curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/deep-dive-awscli.zip
+  unzip -q /tmp/deep-dive-awscli.zip -d /tmp/deep-dive-awscli
+  /tmp/deep-dive-awscli/aws/install
+  rm -rf /tmp/deep-dive-awscli /tmp/deep-dive-awscli.zip
+fi
+
+if systemctl list-unit-files amazon-ssm-agent.service --no-legend | awk '{print $1}' | grep -qx amazon-ssm-agent.service; then
+  systemctl enable --now amazon-ssm-agent
+elif systemctl list-unit-files snap.amazon-ssm-agent.amazon-ssm-agent.service --no-legend | awk '{print $1}' | grep -qx snap.amazon-ssm-agent.amazon-ssm-agent.service; then
+  systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent
+else
+  if [ "$package_manager" = apt ]; then
+    retry curl -fsSL https://s3.${aws_region}.amazonaws.com/amazon-ssm-${aws_region}/latest/debian_amd64/amazon-ssm-agent.deb -o /tmp/deep-dive-ssm.deb
+    dpkg -i /tmp/deep-dive-ssm.deb
+    rm -f /tmp/deep-dive-ssm.deb
+  else
+    retry dnf install -y https://s3.${aws_region}.amazonaws.com/amazon-ssm-${aws_region}/latest/linux_amd64/amazon-ssm-agent.rpm
+  fi
+  systemctl enable --now amazon-ssm-agent
+fi

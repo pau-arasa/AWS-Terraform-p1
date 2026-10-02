@@ -1,0 +1,28 @@
+aws_region   = "eu-north-1"
+ami_id       = "ami-0339082da191e427e"
+project_name = "deep-dive"
+environment  = "dev"
+
+# Omit to discover the first two available AZs in eu-north-1.
+# availability_zones = ["eu-north-1a", "eu-north-1b"]
+
+web_instance_type = "t3.micro"
+bot_instance_type = "t3.micro"
+web_capacity      = { min = 2, desired = 2, max = 2 }
+
+# Roskilde is served directly by nginx on port 80; pin the public repo's commit.
+roskilde_revision = "cc208421df838b624a97d2ad726923cda665f171"
+
+# Landing 2 starts with an infrastructure bootstrap page until its repo is available.
+# Port 8081 returns 503 until get-img is deployed or an HTTPS origin is set.
+get_img_upstream_url = ""
+bot_container_image  = ""
+bot_token_env_name   = "TELEGRAM_TOKEN"
+bot_token_version    = 1
+
+# bot_token has a configured default in variables.tf; TF_VAR_bot_token overrides it.
+# Do not add bot_token here or embed credentials in extra_user_data.
+
+allowed_http_cidrs             = ["0.0.0.0/0"]
+enable_alb_deletion_protection = false
+tags                          = { Owner = "pauarasa" }
